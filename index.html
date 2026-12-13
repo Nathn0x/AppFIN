@@ -166,25 +166,18 @@
                             </span>
                         </div>
                         <p class="text-xs text-slate-500 font-medium mt-0.5 truncate">
-                            Planejamento Financeiro 2026–2027 • Salvamento manual por botão e recuperação de histórico
+                            Planejamento Financeiro 2026–2027 • Salvamento manual e sincronização na nuvem
                         </p>
                     </div>
                 </div>
 
-                <!-- Botões de Salvar Manualmente, Lembrar Sincronização e Opções -->
+                <!-- Botões de Salvar Manualmente e Opções -->
                 <div class="flex flex-wrap items-center gap-2 shrink-0 self-end md:self-auto">
                     <button type="button" id="btn-manual-save-header" onclick="manualSaveNow()"
                         class="btn-3d btn-3d-emerald inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-extrabold"
                         title="Salvar todas as alterações realizadas agora">
                         <i data-lucide="save" class="w-4 h-4 shrink-0"></i>
                         <span>Salvar Alterações</span>
-                    </button>
-
-                    <button type="button" id="btn-recall-prev-sync-header" onclick="recallPreviousSync()"
-                        class="btn-3d btn-3d-amber inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-extrabold"
-                        title="Recuperar e restaurar a sincronização anterior salva">
-                        <i data-lucide="history" class="w-4 h-4 shrink-0"></i>
-                        <span>Lembrar Sincronização Anterior</span>
                     </button>
 
                     <div class="relative" id="header-actions-menu-wrapper">
@@ -200,19 +193,8 @@
                         <div id="header-actions-dropdown"
                             class="hidden absolute right-0 mt-2.5 w-72 rounded-2xl bg-white border border-slate-200/95 shadow-2xl shadow-slate-900/15 p-2 z-50 space-y-1.5 origin-top-right">
                             <div class="px-2.5 py-1.5 border-b border-slate-100 flex items-center justify-between">
-                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Sincronização &amp; Backup</span>
+                                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Exportação &amp; Backup</span>
                             </div>
-
-                            <button type="button" onclick="closeHeaderActionsMenu(); recallPreviousSync();"
-                                class="btn-3d btn-3d-amber w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-left">
-                                <span class="w-7 h-7 rounded-lg bg-white/20 text-white flex items-center justify-center shrink-0">
-                                    <i data-lucide="history" class="w-3.5 h-3.5"></i>
-                                </span>
-                                <div class="min-w-0 flex-1">
-                                    <span class="block">Lembrar Sincronização Anterior</span>
-                                    <span id="prev-sync-meta-label" class="block text-[10px] font-medium text-amber-100 truncate">Buscando último ponto salvo...</span>
-                                </div>
-                            </button>
 
                             <button type="button" onclick="closeHeaderActionsMenu(); downloadAppAsZip();"
                                 class="btn-3d btn-3d-indigo w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-left"
@@ -488,42 +470,6 @@
     </script>
 
     <script>
-		async function carregarDaNuvem() {
-  try {
-    const resp = await fetch('/api/state', { cache: 'no-store' });
-    const res = await resp.json();
-    if (!res.ok || !res.dados) return;
-
-    const localAtual = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-    const nuvemMaisNova = !localAtual?.exportedAt || (res.dados.exportedAt > localAtual.exportedAt);
-
-    if (nuvemMaisNova) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(res.dados));
-      location.reload(); // Recarrega já com os dados mais recentes da nuvem
-    }
-  } catch (e) {
-    console.warn('Sem conexão com a nuvem no momento, usando dados locais.', e);
-  }
-}
-
-async function salvarNaNuvem(dadosCompletos) {
-  const resp = await fetch('/api/state', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(dadosCompletos)
-  });
-  const res = await resp.json();
-  if (res.ok) {
-    dadosCompletos.exportedAt = res.exportedAt;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(dadosCompletos));
-  }
-  return res;
-}
-
-window.addEventListener('DOMContentLoaded', carregarDaNuvem);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') carregarDaNuvem();
-});
         'use strict';
 
         // ==========================================
@@ -919,7 +865,7 @@ document.addEventListener('visibilitychange', () => {
         }
 
         // ==========================================
-        // 3. PERSISTÊNCIA MANUAL E RECUPERAÇÃO DE SINCRONIZAÇÃO
+        // 3. PERSISTÊNCIA MANUAL E SINCRONIZAÇÃO EM NUVEM
         // ==========================================
         let hasUnsavedChanges = false;
         let memoryFallbackStore = '';
@@ -932,115 +878,6 @@ document.addEventListener('visibilitychange', () => {
         let isApplyingRemoteSnapshot = false;
         let lastCloudSyncedPayload = '';
         let unsubscribeCloudDoc = null;
-        let previousSyncSnapshot = null;
-
-        function updatePreviousSyncLabel() {
-            const labelEl = document.getElementById('prev-sync-meta-label');
-            const headerBtn = document.getElementById('btn-recall-prev-sync-header');
-            if (!previousSyncSnapshot || !previousSyncSnapshot.monthsJson) {
-                if (labelEl) labelEl.textContent = 'Buscando último ponto salvo...';
-                if (headerBtn) headerBtn.title = 'Recuperar e restaurar a sincronização anterior salva';
-                return;
-            }
-            const sourceTag = previousSyncSnapshot.source || 'Nuvem';
-            const timeTag = previousSyncSnapshot.savedAtLabel || 'sessão anterior';
-            if (labelEl) labelEl.textContent = `${sourceTag} • ${timeTag}`;
-            if (headerBtn) headerBtn.title = `Restaurar sincronização anterior (${sourceTag} — ${timeTag})`;
-        }
-
-        function recordPreviousSyncSnapshot(monthsJsonStr, savedAtISO = '', source = 'Nuvem') {
-            if (!monthsJsonStr) return;
-            let formattedTime = '';
-            if (savedAtISO) {
-                const dt = new Date(savedAtISO);
-                if (!Number.isNaN(dt.getTime())) {
-                    formattedTime = dt.toLocaleString('pt-BR', {
-                        day: '2-digit',
-                        month: '2-digit',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit'
-                    });
-                }
-            }
-            previousSyncSnapshot = {
-                monthsJson: monthsJsonStr,
-                savedAtLabel: formattedTime || new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-                source
-            };
-            updatePreviousSyncLabel();
-        }
-
-        async function recallPreviousSync() {
-            try {
-                const currentComparable = JSON.stringify(allMonthsData);
-                if (previousSyncSnapshot && previousSyncSnapshot.monthsJson && previousSyncSnapshot.monthsJson !== currentComparable) {
-                    const parsed = JSON.parse(previousSyncSnapshot.monthsJson);
-                    const migrated = migrateBackupPayload(parsed);
-                    const backupBeforeRecall = currentComparable;
-
-                    isApplyingRemoteSnapshot = true;
-                    allMonthsData = migrated.months;
-                    persistNow(false, false);
-                    renderAllViews();
-                    isApplyingRemoteSnapshot = false;
-
-                    recordPreviousSyncSnapshot(backupBeforeRecall, new Date().toISOString(), 'Estado anterior');
-                    await saveStateToCloudNow(true);
-                    showToast(`Sincronização anterior restaurada (${previousSyncSnapshot.savedAtLabel})!`);
-                    return;
-                }
-
-                if (cloudReady && cloudDb && cloudUser && window._firestoreFns) {
-                    const { doc, getDoc } = window._firestoreFns;
-                    const userDocRef = doc(cloudDb, 'artifacts', cloudAppId, 'users', cloudUser.uid, 'financial_dashboard', 'main_state');
-                    const snap = await getDoc(userDocRef);
-
-                    if (snap.exists()) {
-                        const data = snap.data();
-                        const candidateJson = (data.previousMonthsJson && data.previousMonthsJson !== currentComparable)
-                            ? data.previousMonthsJson
-                            : data.monthsJson;
-
-                        if (candidateJson) {
-                            const parsed = JSON.parse(candidateJson);
-                            const migrated = migrateBackupPayload(parsed);
-                            isApplyingRemoteSnapshot = true;
-                            allMonthsData = migrated.months;
-                            lastCloudSyncedPayload = JSON.stringify(allMonthsData);
-                            persistNow(false, false);
-                            renderAllViews();
-                            isApplyingRemoteSnapshot = false;
-
-                            recordPreviousSyncSnapshot(currentComparable, data.updatedAt || '', 'Nuvem');
-                            const timeLabel = data.updatedAt
-                                ? new Date(data.updatedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-                                : 'agora';
-                            showToast(`Sincronização anterior lembrada e restaurada (${timeLabel})!`);
-                            return;
-                        }
-                    }
-                }
-
-                if (previousSyncSnapshot && previousSyncSnapshot.monthsJson) {
-                    const parsed = JSON.parse(previousSyncSnapshot.monthsJson);
-                    const migrated = migrateBackupPayload(parsed);
-                    allMonthsData = migrated.months;
-                    persistNow(false, true);
-                    renderAllViews();
-                    showToast(`Sincronização anterior (${previousSyncSnapshot.savedAtLabel}) lembrada!`);
-                    return;
-                }
-
-                showToast('A tela já está sincronizada com a versão mais recente salva.');
-            } catch (err) {
-                isApplyingRemoteSnapshot = false;
-                console.error('Erro ao lembrar sincronização anterior:', err);
-                showToast('Não foi possível recuperar a sincronização anterior.');
-            }
-        }
-
-        window.recallPreviousSync = recallPreviousSync;
 
         function abbreviateFileName(name, maxLen = 15) {
             const clean = String(name || '').trim();
@@ -1163,20 +1000,11 @@ document.addEventListener('visibilitychange', () => {
                 const { doc, setDoc } = window._firestoreFns;
                 const userDocRef = doc(cloudDb, 'artifacts', cloudAppId, 'users', cloudUser.uid, 'financial_dashboard', 'main_state');
 
-                const previousToStore = lastCloudSyncedPayload && lastCloudSyncedPayload !== comparable
-                    ? lastCloudSyncedPayload
-                    : (previousSyncSnapshot?.monthsJson || comparable);
-
                 await setDoc(userDocRef, {
                     schemaVersion: SCHEMA_VERSION,
                     updatedAt: new Date().toISOString(),
-                    monthsJson: comparable,
-                    previousMonthsJson: previousToStore
+                    monthsJson: comparable
                 });
-
-                if (lastCloudSyncedPayload && lastCloudSyncedPayload !== comparable) {
-                    recordPreviousSyncSnapshot(lastCloudSyncedPayload, new Date().toISOString(), 'Sincronização anterior');
-                }
 
                 lastCloudSyncedPayload = comparable;
                 const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -1220,19 +1048,13 @@ document.addEventListener('visibilitychange', () => {
                         isApplyingRemoteSnapshot = true;
                         allMonthsData = migrated.months;
                         lastCloudSyncedPayload = JSON.stringify(allMonthsData);
-                        recordPreviousSyncSnapshot(
-                            data.previousMonthsJson || lastCloudSyncedPayload,
-                            data.updatedAt || '',
-                            'Nuvem'
-                        );
                         persistNow(false, false);
                         renderAllViews();
                         isApplyingRemoteSnapshot = false;
-                        showToast('Dados anteriores restaurados da nuvem!');
+                        showToast('Dados sincronizados da nuvem!');
                     }
                 } else {
                     cloudReady = true;
-                    recordPreviousSyncSnapshot(JSON.stringify(allMonthsData), new Date().toISOString(), 'Inicial');
                     await saveStateToCloudNow(true);
                 }
 
@@ -1251,7 +1073,6 @@ document.addEventListener('visibilitychange', () => {
                         const currentLocalStr = JSON.stringify(allMonthsData);
                         if (data.monthsJson !== currentLocalStr && data.monthsJson !== lastCloudSyncedPayload) {
                             try {
-                                recordPreviousSyncSnapshot(currentLocalStr, new Date().toISOString(), 'Antes da atualização');
                                 const parsed = JSON.parse(data.monthsJson);
                                 const migrated = migrateBackupPayload(parsed);
                                 isApplyingRemoteSnapshot = true;
@@ -1262,8 +1083,6 @@ document.addEventListener('visibilitychange', () => {
                             } finally {
                                 isApplyingRemoteSnapshot = false;
                             }
-                        } else if (!previousSyncSnapshot && (data.previousMonthsJson || data.monthsJson)) {
-                            recordPreviousSyncSnapshot(data.previousMonthsJson || data.monthsJson, data.updatedAt || '', 'Nuvem');
                         }
 
                         const syncTime = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -2482,7 +2301,6 @@ document.addEventListener('visibilitychange', () => {
 
         window.addEventListener('DOMContentLoaded', () => {
             runSilentIntegrityCheck();
-            recordPreviousSyncSnapshot(JSON.stringify(allMonthsData), new Date().toISOString(), 'Sessão');
             switchTab('anual');
             initCloudSync();
         });
